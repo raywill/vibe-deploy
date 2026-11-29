@@ -17,21 +17,44 @@ function runtimeChecks(): array {
       ['POST 上限：'.$post,$validPost,'请在 PHP-FPM 的 php.ini 设置 post_max_size = 10M 或更大，为 ZIP 和表单开销留余量。']
     ];
 }
-function storageChecks(): array {
+function overlapsDirectory(string $a,string $b): bool {
+    $a=rtrim($a,'/').'/';$b=rtrim($b,'/').'/';
+    return str_starts_with($a,$b)||str_starts_with($b,$a);
+}
+function configureContentRoots(string $typed): array {
+    $site=rtrim(trim($typed),'/');
+    if ($site===''||$site[0]!=='/'||strlen($site)>230||preg_match('/[\x00-\x1F\x7F]/',$site)||
+        strpbrk($site,'$"'.chr(39).chr(92))!==false)
+        fail('content_root','请输入专用目录的绝对路径，例如 /srv/vibe-content。路径不能包含引号、反斜线或控制字符。');
+    foreach(explode('/',substr($site,1)) as $part)
+        if($part===''||$part==='.'||$part==='..')fail('content_root','请填写规范的绝对路径，不能包含 //、. 或 ..。');
+    $releases=$site.'.vibe-releases';
+    foreach ([$site,$releases] as $candidate) {
+        foreach ([ROOT,realpath($_SERVER['DOCUMENT_ROOT']??ROOT.'/public')?:ROOT.'/public'] as $protected)
+            if(overlapsDirectory($candidate,$protected))fail('content_root','作品目录和历史版本目录必须与管理站根目录、代码目录完全分开，不能互相包含。');
+        $actual=$candidate;
+        while(!file_exists($actual)&&!is_link($actual))$actual=dirname($actual);
+        if(realpath($actual)!==$actual||!is_dir($actual))fail('content_root','路径或其上级目录不是普通目录，或经过了符号链接。请填写真实的目录路径。');
+    }
+    return [$site,$releases];
+}
+function storageChecks(string $site,string $releases): array {
     $rows=[];
-    foreach ([STATE=>'私有状态目录',RELEASES=>'历史版本目录',SITES=>'公开作品目录'] as $path=>$label) {
+    foreach ([STATE=>'私有状态目录',$releases=>'历史版本目录',$site=>'公开作品目录'] as $path=>$label) {
         $ok=is_dir($path)&&!is_link($path)&&is_writable($path)&&is_executable($path);
         if ($ok&&$path===STATE) $ok=(fileperms($path)&0077)===0;
         $rows[]=[$label,$ok,$path];
     }
     return $rows;
 }
-function storageHelp(): string {
+function storageHelp(?array $roots): string {
     $uid=function_exists('posix_geteuid')?(string)posix_geteuid():'';
     $owner=$uid!==''?$uid:'YOUR_PHP_FPM_USER';
     $run=$uid!==''?"'#$uid'":$owner;
     $root=escapeshellarg(ROOT);
-    return "在服务器终端执行（只修改本项目的专用目录，不改上级目录）：\ncd $root\nsudo install -d -m 0700 -o $owner state\nsudo install -d -m 0755 -o $owner sites releases\nsudo -u $run php bin/install-key.php";
+    $cmd="在服务器终端执行（只准备专用目录，不改上级目录）：\ncd $root\nsudo install -d -m 0700 -o $owner state";
+    if($roots!==null)$cmd.="\nsudo install -d -m 0755 -o $owner -- ".escapeshellarg($roots[0]).' '.escapeshellarg($roots[1]);
+    return $cmd."\nsudo -u $run php bin/install-key.php";
 }
 function installKeyDigest(): string {
     $f=STATE.'/install.key';
@@ -42,18 +65,22 @@ function installKeyDigest(): string {
 function checkRuntime(): void {
     foreach (runtimeChecks() as [$name,$ok,$hint]) if (!$ok) fail('environment',$name.'：'.$hint);
 }
-function checkStorage(): void {
-    foreach (storageChecks() as [$label,$ok,$path]) if (!$ok) fail('storage',$label.'未通过：'.$path.'。请按页面命令准备目录。');
-    $suffix=bin2hex(random_bytes(10));$p=SITES.'/.setup-'.$suffix;
-    $target=RELEASES.'/.setup-'.$suffix;
+function checkStorage(string $site,string $releases): void {
+    foreach (storageChecks($site,$releases) as [$label,$ok,$path]) if (!$ok) fail('storage',$label.'未通过：'.$path.'。请按页面命令准备目录。');
+    foreach ([$site,$releases] as $root) {
+        foreach (new FilesystemIterator($root,FilesystemIterator::SKIP_DOTS) as $entry)
+            if($entry->getFilename()!=='.gitkeep') fail('nonempty','目录不是空的：'.$root.'。请选择空的专用目录，安装器不会清理现有文件。');
+    }
+    $suffix=bin2hex(random_bytes(10));$p=$site.'/.setup-'.$suffix;
+    $target=$releases.'/.setup-'.$suffix;
     if (!@mkdir($target,0755)) fail('storage','无法写入历史版本目录，请检查该目录的属主和权限。');
     try {
         if (!@symlink($target,$p)||!is_dir($p)||!@rename($p,$p.'-check')) fail('storage','无法建立并切换公开目录入口。请检查站点进程的 symlink/rename 权限。');
     } finally { if (is_link($p)) unlink($p);if (is_link($p.'-check')) unlink($p.'-check');rmdir($target); }
 }
-function nginxExample(string $public): string {
+function nginxExample(string $public,string $site): string {
     $host=(string)parse_url($public,PHP_URL_HOST);
-    $sites=strtr(SITES,["\\"=>"\\\\",'"'=>'\\"','$'=>'\\$']);
+    $sites=strtr($site,["\\"=>"\\\\",'"'=>'\\"','$'=>'\\$']);
     $port=(string)(parse_url($public,PHP_URL_PORT)??443);
     return str_replace(['__HOST__','__ROOT__','__PORT__'],[$host,$sites,$port],<<<'NGINX'
 # 独立作品站：填写实际证书路径后，用 nginx -t 验证。

@@ -23,7 +23,7 @@ try{
         if(($file['size']??0)>ARCHIVE_LIMIT)fail('archive_limit','ZIP 超过服务端压缩包上限。',413);
         $answer=locked(function()use($u,$s,$mode,$base,$file,&$staging){
             if(authenticated(db())['user']!==$u)fail('forbidden','令牌权限已变化。',403);
-            $staging=RELEASES.'/.upload-'.bin2hex(random_bytes(16));ensureDir($staging,0700);
+            $staging=contentRoots()[1].'/.upload-'.bin2hex(random_bytes(16));ensureDir($staging,0700);
             $oldUmask=umask(0022);
             try { $content=unpackBundle($file['tmp_name'],$staging);return commitRelease($u,$s,$content,$staging,$mode,$base); }
             finally { umask($oldUmask); }

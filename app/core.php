@@ -45,7 +45,7 @@ function requestOrigin(): string {
     return origin((!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off'?'https':'http').'://'.($_SERVER['HTTP_HOST']??''));
 }
 function adminHost(array $db): void {
-    if (requestOrigin()!==$db['admin_origin']) fail('host','请从配置的管理域名访问。',421);
+    if (requestOrigin()!==$db['admin_origin']||isset($db['admin_base'])&&adminBase()!==$db['admin_base']) fail('host','请从配置的管理域名访问。',421);
 }
 function projectUrl(array $db,string $user,string $project): string {
     return $db['public_origin'].'/'.$user.'/'.$project.'/';
@@ -125,4 +125,10 @@ function adminBase(): string {
     if($path==='/'||$path==='.')return '/';
     if(!preg_match('~\A(/[A-Za-z0-9_-]+)+\z~D',$path))fail('base_path','管理后台路径含有不支持的字符。',421);
     return $path.'/';
+}
+function contentRoots(): array {
+    static $roots;
+    if ($roots!==null) return $roots;
+    $stored=db();
+    return $roots=[$stored['public_root']??SITES,$stored['release_root']??RELEASES];
 }

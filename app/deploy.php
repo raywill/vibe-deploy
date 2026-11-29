@@ -63,9 +63,9 @@ function unpackBundle(string $file,string $stage): array {
 }
 function releasePath(string $user,string $project,string $version): string {
     if(!preg_match('/\Av[a-f0-9]{24}\z/',$version)) throw new RuntimeException('Invalid registered version');
-    return RELEASES.'/'.username($user).'/'.slug($project).'/'.$version;
+    return contentRoots()[1].'/'.username($user).'/'.slug($project).'/'.$version;
 }
-function livePath(string $user,string $project): string { return SITES.'/'.username($user).'/'.slug($project); }
+function livePath(string $user,string $project): string { return contentRoots()[0].'/'.username($user).'/'.slug($project); }
 function liveVersion(string $user,string $project): ?string {
     $path=livePath($user,$project);
     if(!is_link($path))return null;

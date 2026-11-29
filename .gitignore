@@ -1,0 +1,6 @@
+/state/
+/releases/
+/sites/*
+!/sites/.gitkeep
+__pycache__/
+*.zip

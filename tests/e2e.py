@@ -233,12 +233,42 @@ http {{
             assert e.code==404
         disabled=subprocess.run([*client,"publish","first",str(fixture),"--base-version",accepted["version"]],capture_output=True,text=True,env=env)
         assert disabled.returncode==1 and "HTTP 403" in disabled.stderr
+        # Rename an archived public entry without re-enabling it, preserving the rolled-back release.
+        rename = {**op,"action":"rename","new_project":"nuclear"}
+        assert "更改项目地址" in req(member,manager)
+        req(member,manager,rename,403)
+        form(member,manager,{**rename,"owner":"admin"},403)
+        form(member,manager,{**rename,"new_project":"first"},400)
+        form(member,manager,{**rename,"new_project":"Nuclear"},400)
+        (site_root/"ray/nuclear").mkdir()
+        form(member,manager,rename,409)
+        (site_root/"ray/nuclear").rmdir()
+        assert (release_root/"ray/first"/accepted["version"]/"index.html").is_file()
+        form(member,manager,rename)
+        nuclear = public+"/ray/nuclear/"
+        req(visitor,live,status=404)
+        req(visitor,nuclear,status=404)
+        assert (release_root/"ray/nuclear"/accepted["version"]/"index.html").is_file()
+        assert not (release_root/"ray/first").exists()
+        renamed=json.loads(run(*client,"project","nuclear",env=env))
+        assert renamed["disabled"] and renamed["version"]==accepted["version"]
+        op["project"]="nuclear"
         form(mgr,manager,{**op,"action":"enable"})
-        assert "version one" in req(visitor,live)
+        assert "version one" in req(visitor,nuclear)
+        assert len(visitor.open(nuclear+"data.bin").read())==4_000_000-len(index)
+        req(visitor,live+"data.bin",status=404)
+        retired=subprocess.run([*client,"publish","first",str(fixture)],capture_output=True,text=True,env=env)
+        assert retired.returncode==1 and "HTTP 409" in retired.stderr
+        form(member,manager,{**op,"action":"rename","new_project":"first"},409)
+        form(member,manager,{**op,"action":"rollback","version":updated["version"]})
+        assert "version two" in req(visitor,nuclear)
+        form(mgr,manager,{**op,"action":"rename","new_project":"nuclear-final"})
+        req(visitor,nuclear,status=404)
+        assert "version two" in req(visitor,public+"/ray/nuclear-final/")
         form(member,manager,{"action":"revoke_token","id":profile["token"].split(".")[1]})
         revoked=subprocess.run([*client,"verify"],capture_output=True,text=True,env=env)
         assert revoked.returncode==1 and "令牌被拒绝" in revoked.stderr
-        print("PASS " + (mount or "/") + " Nginx/HTTPS + PHP-FPM: installer gates, invite, client auth, exact 4 MB, local refusal at +1 byte, static reads, update conflict, rollback, disable/restore and revoke")
+        print("PASS " + (mount or "/") + " Nginx/HTTPS + PHP-FPM: installer gates, invite, client auth, exact 4 MB, local refusal at +1 byte, static reads, update conflict, rollback, disable/restore, rename and revoke")
     finally:
         for proc in reversed(processes):
             if proc.poll() is None:

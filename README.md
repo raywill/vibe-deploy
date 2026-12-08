@@ -23,3 +23,8 @@ PHP-FPM 设置 file_uploads = On、upload_max_filesize = 8M、post_max_size = 10
 - 作品站和前置 CDN 均不要缓存站点内容，使禁用能立即挡住新请求。
 
 [Nginx 请求大小配置](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size) · [PHP 上传配置](https://www.php.net/manual/en/ini.core.php#ini.upload-max-filesize)。
+
+
+### 更改项目地址
+
+在管理后台的项目卡片展开「更改项目地址」，填新的小写项目名。项目所有者可改自己的项目，站点管理员可以改任意项目。不需要重新上传，历史版本和禁用状态保留。旧地址及其子路径不跳转，直接停止访问，且不能再用来发布。后续更新时请使用新项目名。原有静态作品站 Nginx 配置不需要新增规则。

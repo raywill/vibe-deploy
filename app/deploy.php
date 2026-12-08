@@ -103,8 +103,63 @@ function versionUsed(array $p,string $u,string $s): string {
     $v=liveVersion($u,$s);
     return $v!==null&&isset($p['versions'][$v])?$v:$p['current'];
 }
+// Called with the registry lock held. Retired URLs are never assigned to another release.
+function renameProject(array $d,string $actor,string $owner,string $from,string $to): string {
+    $owner=username($owner);
+    if($owner!==$actor)requireAdmin($d,$actor);
+    $from=slug($from);$to=slug($to);
+    $entry=findProject($d,$owner,$from);
+    if($from===$to)fail('same_project','请输入和当前不同的项目名。');
+    $oldLive=livePath($owner,$from);$newLive=livePath($owner,$to);
+    $oldDir=dirname(releasePath($owner,$from,$entry['current']));
+    $newDir=dirname(releasePath($owner,$to,$entry['current']));
+    if(is_link(dirname($oldLive))||is_link(dirname($oldDir))||is_link($oldDir)||!is_dir($oldDir))
+        fail('release_missing','源项目的版本目录不可用，请联系管理员。',409);
+    if(isset($d['projects'][$owner][$to])||isset($d['retired_projects'][$owner][$to])||
+       file_exists($newLive)||is_link($newLive)||file_exists($newDir)||is_link($newDir))
+        fail('project_exists','这个地址已有项目、曾被作废或目录已被占用，请换一个。',409);
+    $oldVersion=liveVersion($owner,$from);
+    $disabled=!empty($entry['disabled']);
+    if(($disabled&&(file_exists($oldLive)||is_link($oldLive)))||
+       (!$disabled&&($oldVersion===null||!isset($entry['versions'][$oldVersion]))))
+        fail('path_conflict','源项目的公开入口状态不一致，请联系管理员。',409);
+    foreach($entry['versions'] as $id=>$_){
+        $release=releasePath($owner,$from,(string)$id);
+        if(is_link($release)||!is_file($release.'/index.html'))
+            fail('release_missing','源项目有历史版本文件缺失，请联系管理员。',409);
+    }
+
+    $before=$d;
+    if($oldVersion!==null)$entry['current']=$oldVersion;
+    unset($d['projects'][$owner][$from]);
+    $d['projects'][$owner][$to]=$entry;
+    $d['retired_projects'][$owner][$from]=true;
+    audit($d,$actor,'rename',$owner.'/'.$from.' -> '.$owner.'/'.$to);
+
+    $removed=false;$moved=false;$saved=false;
+    try {
+        if(!$disabled){switchLive($owner,$from,null);$removed=true;}
+        if(!rename($oldDir,$newDir))throw new RuntimeException('Unable to move release history');
+        $moved=true;
+        saveDb($d);$saved=true;
+        if(!$disabled)switchLive($owner,$to,$entry['current']);
+    }catch(Throwable $e){
+        try {
+            if($moved&&!rename($newDir,$oldDir))throw new RuntimeException('Unable to restore release history');
+            if($saved)saveDb($before);
+            if($removed)switchLive($owner,$from,$oldVersion);
+        }catch(Throwable $recovery){
+            error_log('vibe-deploy project rename recovery failed: '.$recovery::class);
+            throw new RuntimeException('Project rename recovery failed',0,$recovery);
+        }
+        throw $e;
+    }
+    return projectUrl($d,$owner,$to);
+}
 function commitRelease(string $user,string $project,array $content,string $staging,string $mode,string $base): array {
     $d=db();
+    if(isset($d['retired_projects'][$user][$project]))
+        fail('project_retired','这个项目地址已作废，请使用当前项目名。',409);
     $old=$d['projects'][$user][$project]??null;
     if($old!==null&&disabledProject($old,$user,$project)) fail('project_disabled','项目已禁用；发布无法恢复，请联系管理员。',403);
     if($mode==='create'&&($old!==null||is_link(livePath($user,$project))||file_exists(livePath($user,$project)))) fail('project_exists','同名项目已存在。请先确认后使用更新模式。',409);

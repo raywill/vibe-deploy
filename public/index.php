@@ -61,6 +61,9 @@ try{
                     if(!$token||$token['user']!==$u)fail('not_found','令牌不存在。',404);
                     unset($d['tokens'][$id]);audit($d,$u,'revoke_token',$id);saveDb($d);
                     return '发布令牌已撤销。';
+                case 'rename':
+                    $url=renameProject($d,$u,p('owner'),p('project'),p('new_project'));
+                    return '项目地址已改为 '.$url.'，旧地址已作废。';
                 case 'disable':case 'enable':case 'rollback':
                     $owner=username(p('owner'));$slug=slug(p('project'));
                     if($owner!==$u||$action!=='rollback')requireAdmin($d,$u);
@@ -126,6 +129,9 @@ foreach($all as $owner=>$list){
         else echo '<p><a href="'.esc($url).'" target="_blank" rel="noopener noreferrer">'.esc($url).'</a></p>';
         if($meta)echo '<small>'.esc(fmtDate($meta['created'])).' · '.number_format($meta['bytes']).' 字节 · '.$meta['files'].' 个文件</small>';
         $hidden='<input type="hidden" name="owner" value="'.esc($owner).'"><input type="hidden" name="project" value="'.esc($s).'">';
+        echo '<details><summary>更改项目地址</summary><form method="post" class="project-actions">'.csrfField().$hidden;
+        field('新的项目名','new_project','','text','maxlength="48" spellcheck="false" autocapitalize="none"');
+        echo '<p class="muted">只改链接的最后一段。历史版本保留，旧地址立即作废。</p><button class="soft" name="action" value="rename" data-confirm="改名后旧地址将无法访问。确定继续？">保存新地址</button></form></details>';
         if($isAdmin)echo '<form method="post" class="project-actions">'.csrfField().$hidden.'<button class="'.($disabled?'soft':'danger').'" name="action" value="'.($disabled?'enable':'disable').'"'.($disabled?'':' data-confirm="禁用后，作品链接将停止服务。确定禁用？"').'>'.($disabled?'恢复访问':'禁用项目').'</button></form>';
         if(!$disabled&&count($entry['versions'])>1){
             echo '<details><summary>历史版本</summary>';

@@ -265,6 +265,23 @@ http {{
         form(mgr,manager,{**op,"action":"rename","new_project":"nuclear-final"})
         req(visitor,nuclear,status=404)
         assert "version two" in req(visitor,public+"/ray/nuclear-final/")
+        # A fixed old path must not break an existing publish or become live via rollback.
+        (fixture/"index.html").write_text('<link rel="stylesheet" href="/ray/fixed/assets/app.css"><p>fixed</p>')
+        assets=fixture/"assets"
+        assets.mkdir()
+        (assets/"app.css").write_text("p { color: navy; }")
+        fixed=json.loads(run(*client,"publish","fixed",fixture,env=env))
+        fixed_rename={"owner":"ray","project":"fixed","action":"rename","new_project":"portable"}
+        assert "仍引用旧地址" in form(member,manager,fixed_rename,409)
+        assert "navy" in req(visitor,public+"/ray/fixed/assets/app.css")
+        req(visitor,public+"/ray/portable/",status=404)
+        (fixture/"index.html").write_text('<link rel="stylesheet" href="./assets/app.css"><p>portable</p>')
+        run(*client,"publish","fixed",fixture,"--base-version",fixed["version"],env=env)
+        form(member,manager,fixed_rename)
+        req(visitor,public+"/ray/fixed/assets/app.css",status=404)
+        assert "navy" in req(visitor,public+"/ray/portable/assets/app.css")
+        assert "仍引用旧地址" in form(member,manager,{"owner":"ray","project":"portable","action":"rollback","version":fixed["version"]},409)
+        assert "<p>portable</p>" in req(visitor,public+"/ray/portable/")
         form(member,manager,{"action":"revoke_token","id":profile["token"].split(".")[1]})
         revoked=subprocess.run([*client,"verify"],capture_output=True,text=True,env=env)
         assert revoked.returncode==1 and "令牌被拒绝" in revoked.stderr

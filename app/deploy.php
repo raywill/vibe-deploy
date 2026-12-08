@@ -103,6 +103,26 @@ function versionUsed(array $p,string $u,string $s): string {
     $v=liveVersion($u,$s);
     return $v!==null&&isset($p['versions'][$v])?$v:$p['current'];
 }
+// Static assets are not rewritten on rename. Catch old mount paths in common
+// browser-facing file types before making that release reachable at a new URL.
+function assertPortableRelease(string $release,string $owner,array $oldNames): void {
+    if(!$oldNames)return;
+    $paths=array_map(static fn($name)=>'/'.$owner.'/'.$name.'/',$oldNames);
+    $files=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($release,FilesystemIterator::SKIP_DOTS));
+    foreach($files as $file){
+        if($file->isLink()||!$file->isFile()||!in_array(strtolower($file->getExtension()),
+           ['html','htm','css','js','mjs','json','webmanifest','svg','xml'],true))continue;
+        $body=file_get_contents($file->getPathname());
+        if($body===false)throw new RuntimeException('Unable to check static release paths');
+        $body=str_replace('\/','/',$body);
+        foreach($paths as $prefix){
+            if(str_contains($body,$prefix)){
+                $relative=substr($file->getPathname(),strlen($release)+1);
+                fail('fixed_project_path','此版本的 '.$relative.' 仍引用旧地址 '.$prefix.'。请改用相对资源路径，重新构建并发布后再改名。',409);
+            }
+        }
+    }
+}
 // Called with the registry lock held. Retired URLs are never assigned to another release.
 function renameProject(array $d,string $actor,string $owner,string $from,string $to): string {
     $owner=username($owner);
@@ -129,8 +149,10 @@ function renameProject(array $d,string $actor,string $owner,string $from,string 
             fail('release_missing','源项目有历史版本文件缺失，请联系管理员。',409);
     }
 
-    $before=$d;
     if($oldVersion!==null)$entry['current']=$oldVersion;
+    $entry['prior_slugs']=[...($entry['prior_slugs']??[]),$from];
+    assertPortableRelease(releasePath($owner,$from,$entry['current']),$owner,$entry['prior_slugs']);
+    $before=$d;
     unset($d['projects'][$owner][$from]);
     $d['projects'][$owner][$to]=$entry;
     $d['retired_projects'][$owner][$from]=true;

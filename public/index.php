@@ -79,6 +79,7 @@ try{
                         if(disabledProject($entry,$owner,$slug))fail('project_disabled','已禁用的项目不能回滚上线。',403);
                         $v=p('version');
                         if(!isset($entry['versions'][$v]))fail('release_missing','此版本不存在。',404);
+                        assertPortableRelease(releasePath($owner,$slug,$v),$owner,$entry['prior_slugs']??[]);
                         $entry['current']=$v;$msg='已切换到选定版本，访问地址不变。';
                     }
                     $d['projects'][$owner][$slug]=$entry;audit($d,$u,$action,$owner.'/'.$slug);
